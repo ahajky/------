@@ -129,6 +129,12 @@ def main():
 
     prose = body_without_annotations(lines)
 
+    math_positions = [p for p in (prose.find("$$"), prose.find("\\begin{")) if p != -1]
+    if math_positions:
+        intro = re.search(r"^#{2,4}\s*[^\n]*(直觉|是什么|做什么|先看)", prose[:min(math_positions)], re.M)
+        check(intro is not None, "公式前有直觉引入",
+              "第一个展示公式前缺少「直觉/是什么/做什么」小节" if not intro else "")
+
     hits = [(i + 1, line.strip()) for i, line in enumerate(prose.splitlines())
             if WORDING_RE.search(line)]
     check(not hits, "正文无课件口吻",
