@@ -1,0 +1,39 @@
+{
+  "course": "图像处理与内容分析",
+  "vault": "课程笔记试点",
+  "generated": "2026-11-19",
+  "sources": {
+    "第八讲-图像平滑+双边滤波.pptx": {
+      "path": "/Users/aha/Documents/Learning/大学课程/拓展课程/图像处理与内容分析/课件/第八讲-图像平滑+双边滤波.pptx",
+      "sha256": "25f2f2798e600f896d8e7ff93d1a9fe448a95fa5d6d43f05c44bd25f072374bf",
+      "slides": 74,
+      "extracted": "2026-11-19",
+      "extract_notes": "文字层 + 演讲者备注；公式与示意图为图片，未做 OCR，涉及公式处按上下文推断并标 [推断]"
+    }
+  },
+  "units": [
+    {
+      "id": "L08a",
+      "title": "图像平滑与同态滤波",
+      "pages": "P2-P32",
+      "status": "todo"
+    },
+    {
+      "id": "L08b",
+      "title": "双边滤波的复杂度与四种快速实现",
+      "pages": "P33-P73",
+      "source": "第八讲-图像平滑+双边滤波.pptx",
+      "source_hash": "25f2f2798e600f896d8e7ff93d1a9fe448a95fa5d6d43f05c44bd25f072374bf",
+      "status": "draft-v2",
+      "artifacts": ["note.md", "quiz.md", "mine.md"],
+      "gaps": 9,
+      "supplements": 5,
+      "generated": "2026-11-19"
+    }
+  ],
+  "rules": {
+    "mine.md": "agent 只读，永不覆盖",
+    "regenerate": "仅当 source_hash 变化或用户显式要求；重生成前保留 note.md 到 .history/",
+    "unsourced_claims": "必须标 [推断]；联网补充必须标 [补充] 并带链接；与课件冲突必须写'冲突提示'"
+  }
+}

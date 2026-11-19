@@ -1,0 +1,33 @@
+{
+  "course": "{{课程或领域名}}",
+  "vault": "{{vault 目录名}}",
+  "generated": "{{YYYY-MM-DD}}",
+  "sources": {
+    "{{文件名.pptx}}": {
+      "path": "{{绝对路径或相对 vault 的路径}}",
+      "sha256": "{{sha256}}",
+      "slides": 0,
+      "extracted": "{{YYYY-MM-DD}}",
+      "extract_notes": "文字层 + 演讲者备注；公式与示意图为图片，按页读图，涉及推断处标 [推断]"
+    }
+  },
+  "units": [
+    {
+      "id": "{{L08b}}",
+      "title": "{{主题}}",
+      "pages": "{{P33-P73}}",
+      "source": "{{文件名.pptx}}",
+      "source_hash": "{{sha256}}",
+      "status": "draft",
+      "artifacts": ["note.md", "quiz.md", "mine.md"],
+      "gaps": 0,
+      "supplements": 0,
+      "generated": "{{YYYY-MM-DD}}"
+    }
+  ],
+  "rules": {
+    "mine.md": "agent 只读，永不覆盖",
+    "regenerate": "仅当 source_hash 变化或用户显式要求；重生成前备份 note.md 到 .history/",
+    "unsourced_claims": "必须标 [推断]；联网补充必须标 [补充] 并带链接；与课件冲突必须写冲突提示"
+  }
+}

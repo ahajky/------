@@ -1,0 +1,7 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# 抽取产物与历史备份：可重建，不进版本控制
+.extract/
+.history/
