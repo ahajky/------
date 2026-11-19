@@ -25,15 +25,16 @@
       "source": "第八讲-图像平滑+双边滤波.pptx",
       "source_hash": "25f2f2798e600f896d8e7ff93d1a9fe448a95fa5d6d43f05c44bd25f072374bf",
       "status": "draft-v2",
-      "artifacts": ["note.md", "quiz.md", "mine.md"],
+      "artifacts": ["note.md"],
       "gaps": 9,
       "supplements": 5,
       "generated": "2026-11-19"
     }
   ],
   "rules": {
-    "mine.md": "agent 只读，永不覆盖",
-    "regenerate": "仅当 source_hash 变化或用户显式要求；重生成前保留 note.md 到 .history/",
-    "unsourced_claims": "必须标 [推断]；联网补充必须标 [补充] 并带链接；与课件冲突必须写'冲突提示'"
+    "annotations": "[!mine] 由人写，agent 只读；重生成逐字保留，位置不变。[!check] 归 agent，可更新。",
+    "regenerate": "仅当 source_hash 变化或用户显式要求；重生成前备份 note.md 到 .history/",
+    "unsourced_claims": "必须标 [推断]；联网补充必须标 [补充] 并带链接；两种可靠说法不一致时写冲突提示",
+    "wording": "正文独立成文，不出现课件/PPT/幻灯片等依赖原始资料的措辞"
   }
 }
