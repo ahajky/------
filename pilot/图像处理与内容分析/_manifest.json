@@ -15,26 +15,24 @@
     {
       "id": "L08a",
       "title": "图像平滑与同态滤波",
-      "pages": "P2-P32",
       "status": "todo"
     },
     {
       "id": "L08b",
       "title": "双边滤波的复杂度与四种快速实现",
-      "pages": "P33-P73",
       "source": "第八讲-图像平滑+双边滤波.pptx",
       "source_hash": "25f2f2798e600f896d8e7ff93d1a9fe448a95fa5d6d43f05c44bd25f072374bf",
       "status": "draft-v2",
       "artifacts": ["note.md"],
       "gaps": 9,
-      "supplements": 5,
+      "supplements": 6,
       "generated": "2026-11-19"
     }
   ],
   "rules": {
-    "annotations": "[!mine] 由人写，agent 只读；重生成逐字保留，位置不变。[!check] 归 agent，可更新。",
+    "annotations": "💭 由人写，agent 只读；重生成逐字保留，位置不变。🔍 归 agent，可更新。",
     "regenerate": "仅当 source_hash 变化或用户显式要求；重生成前备份 note.md 到 .history/",
-    "unsourced_claims": "必须标 [推断]；联网补充必须标 [补充] 并带链接；两种可靠说法不一致时写冲突提示",
-    "wording": "正文独立成文，不出现课件/PPT/幻灯片等依赖原始资料的措辞"
+    "sources": "非平凡结论给互联网脚注链接；自推的标 [推断]，不确定的标 [存疑]；两种可靠说法冲突写冲突提示",
+    "wording": "正文独立成文，不出现课件/PPT/幻灯片/页码等依赖原始资料的措辞"
   }
 }
