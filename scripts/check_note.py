@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """按产物契约检查一个单元目录是否合格。
 
+产物只有 note.md：正文独立成文，人的思考以 `[!mine]` 就地批注，
+agent 的核对以 `[!check]` 紧随其后。
+
 用法：python3 check_note.py <单元目录>
 退出码：0 全过；1 有 FAIL（应修到全过再交付）
 """
@@ -11,13 +14,13 @@ from pathlib import Path
 
 REQUIRED_FM = ["course", "unit", "topic", "source", "pages", "coverage", "status"]
 REQUIRED_SECTIONS = {
-    "动机/问题": r"##\s*\d*\.?\s*[^\n]*(动机|解决的问题|为什么需要)",
+    "动机/问题": r"##\s*\d*\.?\s*[^\n]*(动机|问题|为什么需要)",
     "跳跃点": r"##\s*\d*\.?\s*[^\n]*跳跃点",
     "补充/来源": r"##\s*\d*\.?\s*[^\n]*(补充|外部来源|参考文献)",
-    "自测": r"##\s*\d*\.?\s*[^\n]*自测",
-    "我的思考": r"##\s*\d*\.?\s*[^\n]*我的思考",
 }
 MARK_RE = re.compile(r"\[(P\d+|补充|推断|存疑)\]|冲突提示")
+WORDING_RE = re.compile(r"课件|PPT|幻灯片|原页|本页", re.I)
+ANNOTATION_RE = re.compile(r"^> \[!(mine|check)\][ \t]*(.*)$")
 
 results = []
 
@@ -38,11 +41,55 @@ def read_fm(text):
     return fm
 
 
+def strip_fenced_and_comments(text):
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return re.sub(r"```.*?```", "", text, flags=re.S)
+
+
+def annotation_blocks(lines):
+    """返回 [(kind, start, end, title)]，end 为块后第一行。"""
+    blocks = []
+    i = 0
+    while i < len(lines):
+        m = ANNOTATION_RE.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        start, kind, title = i, m.group(1), m.group(2)
+        i += 1
+        while i < len(lines) and lines[i].startswith(">"):
+            if ANNOTATION_RE.match(lines[i]):
+                break
+            i += 1
+        blocks.append((kind, start, i, title))
+    return blocks
+
+
+def body_without_annotations(lines):
+    out, skip_until = [], 0
+    for i, line in enumerate(lines):
+        if i < skip_until:
+            out.append("")
+            continue
+        m = ANNOTATION_RE.match(line)
+        if m:
+            j = i + 1
+            while j < len(lines) and lines[j].startswith(">"):
+                if ANNOTATION_RE.match(lines[j]):
+                    break
+                j += 1
+            skip_until = j
+            out.append("")
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit("用法：python3 check_note.py <单元目录>")
     d = Path(sys.argv[1]).expanduser().resolve()
-    note, quiz, mine = d / "note.md", d / "quiz.md", d / "mine.md"
+    note = d / "note.md"
 
     check(d.is_dir(), "单元目录存在", str(d))
     if not note.exists():
@@ -50,6 +97,7 @@ def main():
         report()
         return
     text = note.read_text(encoding="utf-8")
+    clean = strip_fenced_and_comments(text)
 
     fm = read_fm(text)
     missing = [k for k in REQUIRED_FM if not fm.get(k)]
@@ -59,27 +107,41 @@ def main():
     check(("未覆盖" in cov or "不覆盖" in cov or "不含" in cov),
           "coverage 写明了未覆盖范围", cov[:60] or "空")
 
-    for label, pat in REQUIRED_SECTIONS.items():
-        check(re.search(pat, text) is not None, f"必备小节：{label}")
+    fm_match = re.match(r"^---\n.*?\n---\n", clean, re.S)
+    body = clean[fm_match.end():] if fm_match else clean
+    lines = body.splitlines()
 
-    marks = MARK_RE.findall(text)
+    for label, pat in REQUIRED_SECTIONS.items():
+        check(re.search(pat, body) is not None, f"必备小节：{label}")
+
+    marks = MARK_RE.findall(body)
     check(len(marks) >= 8, "来源标记 ≥ 8 处", f"实际 {len(marks)} 处")
 
-    gaps = len(re.findall(r"^\|\s*J\d+", text, re.M))
+    gaps = len(re.findall(r"^\|\s*J\d+", body, re.M))
     check(gaps >= 3, "跳跃点 ≥ 3 条", f"实际 {gaps} 条（按 | J1 表格行统计）")
 
-    check(quiz.exists(), "quiz.md 存在")
-    if quiz.exists():
-        qtext = quiz.read_text(encoding="utf-8")
-        nq = qtext.count("<details>")
-        check(nq >= 5, "quiz 题数 ≥ 5", f"实际 {nq} 题")
-        check("错题记录" in qtext, "quiz 含错题记录表")
+    prose = body_without_annotations(lines)
+    hits = [(i + 1, line.strip()) for i, line in enumerate(prose.splitlines())
+            if WORDING_RE.search(line)]
+    check(not hits, "正文无课件口吻",
+          "；".join(f"L{n}: {s[:40]}" for n, s in hits[:3]) if hits else "")
 
-    check(mine.exists(), "mine.md 存在")
-    if mine.exists():
-        mtext = mine.read_text(encoding="utf-8")
-        check("agent 只读" in mtext, "mine.md 声明 agent 只读")
-        check("owner: 人" in mtext, "mine.md owner 为「人」")
+    legacy = re.findall(r"\]\((?:\./)?(?:quiz|mine)\.md\)", body)
+    check(not legacy, "不引用旧的 quiz.md / mine.md", f"仍有 {len(legacy)} 处链接" if legacy else "")
+
+    blocks = annotation_blocks(lines)
+    checks = [b for b in blocks if b[0] == "check"]
+    orphan = []
+    for kind, start, _, _ in checks:
+        prev = [b for b in blocks if b[2] <= start]
+        if not prev or prev[-1][0] != "mine":
+            orphan.append(start + 1)
+            continue
+        between = lines[prev[-1][2]:start]
+        if any(line.strip() for line in between):
+            orphan.append(start + 1)
+    check(not orphan, "[!check] 紧跟对应的 [!mine]",
+          f"孤立核对块行号：{orphan}" if orphan else "")
 
     hist = d / ".history"
     if hist.exists():
