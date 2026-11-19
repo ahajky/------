@@ -5,3 +5,7 @@ __pycache__/
 # 抽取产物与历史备份：可重建，不进版本控制
 .extract/
 .history/
+
+# coding-agent-workflow：个人工作流目录，不进代码提交
+# AGENTS.md 是仓库共享入口（workflow_shared_agents: true），保持跟踪
+.agent/
