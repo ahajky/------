@@ -5,7 +5,7 @@
   slides[n] = {n, texts[], notes, images[], chars}
 另附：
   stats            抽取质量指标（够不够写，见 references/adaptive-inputs.md）
-  breakpoint_hints 演讲者备注里"这里没讲透"的线索，可直接变成跳跃点
+  breakpoint_hints 演讲者备注里"这里没讲透"的线索，可直接作为补推导的线索
 
 用法：
   python3 extract_slides.py 课件.pptx --out 单元目录/.extract [--no-images]
@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-# 老师在备注里留下的"课堂没讲透"的痕迹 —— 命中即候选跳跃点
+# 老师在备注里留下的"课堂没讲透"的痕迹 —— 命中即候选补推导点
 HINT_RE = re.compile(
     r"(没学过|没讲|没听懂|再展开|展开说说|再仔细|再查一下|再查查|仔细体会|补充一下|这里注意|重点看)"
 )
@@ -155,7 +155,7 @@ def main():
     if stats["pages_with_text_ratio"] < 0.5:
         warnings.append("文字覆盖不足 50%：多半是图版课件，必须逐页读图，不要靠文字层。")
     if stats["pages_with_notes_ratio"] < 0.1:
-        warnings.append("备注覆盖不足 10%：断点只能靠读图判断，不要硬编跳跃点。")
+        warnings.append("备注覆盖不足 10%：补推导的线索只能靠读图判断，不要硬编。")
     if stats["avg_chars_per_page"] < 20:
         warnings.append("平均字数偏低：警惕把标题页当内容。")
 
