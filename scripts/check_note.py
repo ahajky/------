@@ -15,7 +15,6 @@ from pathlib import Path
 REQUIRED_FM = ["course", "unit", "topic", "coverage", "status"]
 REQUIRED_SECTIONS = {
     "动机/问题": r"##\s*\d*\.?\s*[^\n]*(动机|问题|为什么需要)",
-    "跳跃点": r"##\s*\d*\.?\s*[^\n]*跳跃点",
     "参考来源": r"##\s*\d*\.?\s*[^\n]*(参考来源|外部来源|补充|参考文献|参考资料)",
 }
 MARK_RE = re.compile(r"\[\^[^\]]+\]|\[(推断|存疑)\]|冲突提示")
@@ -127,6 +126,10 @@ def main():
     for label, pat in REQUIRED_SECTIONS.items():
         check(re.search(pat, body) is not None, f"必备小节：{label}")
 
+    jump = re.search(r"^#{2,3}\s*[^\n]*跳跃点", body, re.M)
+    check(jump is None, "不设跳跃点清单",
+          f"仍保留：{jump.group(0).strip()}" if jump else "")
+
     prose = body_without_annotations(lines)
 
     math_positions = [p for p in (prose.find("$$"), prose.find("\\begin{")) if p != -1]
@@ -153,9 +156,6 @@ def main():
 
     marks = MARK_RE.findall(prose)
     check(len(marks) >= 6, "来源/推断标记 ≥ 6 处", f"实际 {len(marks)} 处")
-
-    gaps = len(re.findall(r"^\|\s*J\d+", prose, re.M))
-    check(gaps >= 3, "跳跃点 ≥ 3 条", f"实际 {gaps} 条（按 | J1 表格行统计）")
 
     legacy = re.findall(r"\]\((?:\./)?(?:quiz|mine)\.md\)", body)
     check(not legacy, "不引用旧的 quiz.md / mine.md", f"仍有 {len(legacy)} 处链接" if legacy else "")
