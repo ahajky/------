@@ -13,18 +13,12 @@
   },
   "units": [
     {
-      "id": "L08a",
-      "title": "图像平滑与同态滤波",
-      "status": "todo"
-    },
-    {
-      "id": "L08b",
+      "id": "T01",
       "title": "双边滤波的复杂度与四种快速实现",
       "source": "第八讲-图像平滑+双边滤波.pptx",
       "source_hash": "25f2f2798e600f896d8e7ff93d1a9fe448a95fa5d6d43f05c44bd25f072374bf",
       "status": "draft-v2",
       "artifacts": ["note.md"],
-      "gaps": 9,
       "supplements": 6,
       "generated": "2026-11-19"
     }

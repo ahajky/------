@@ -119,12 +119,22 @@ def main():
     check(("未覆盖" in cov or "不覆盖" in cov or "不含" in cov),
           "coverage 写明了未覆盖范围", cov[:60] or "空")
 
+    unit = fm.get("unit", "")
+    unit_ok = bool(re.fullmatch(r"T\d{2,}", unit))
+    check(unit_ok, "单元号符合 Txx", f"实际：{unit}" if unit else "缺 unit")
+    check(unit_ok and d.name.startswith(unit + "_"), "目录名以单元号开头",
+          f"目录：{d.name}" if not (unit_ok and d.name.startswith(unit + "_")) else "")
+
     fm_match = re.match(r"^---\n.*?\n---\n", clean, re.S)
     body = clean[fm_match.end():] if fm_match else clean
     lines = body.splitlines()
 
     for label, pat in REQUIRED_SECTIONS.items():
         check(re.search(pat, body) is not None, f"必备小节：{label}")
+
+    hint = re.search(r"^> \*\*批注约定\*\*.*💭", body[:1200], re.M)
+    check(hint is not None, "开头有批注约定提示",
+          "应有：> **批注约定** … 复制这个符号：`💭`" if hint is None else "")
 
     jump = re.search(r"^#{2,3}\s*[^\n]*跳跃点", body, re.M)
     check(jump is None, "不设跳跃点清单",

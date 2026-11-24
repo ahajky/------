@@ -13,7 +13,7 @@
   },
   "units": [
     {
-      "id": "{{L08b}}",
+      "id": "T01",
       "title": "{{主题}}",
       "source": "{{文件名.pptx}}",
       "source_hash": "{{sha256}}",
