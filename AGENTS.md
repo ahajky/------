@@ -76,7 +76,7 @@ workflow_shared_agents: true
 
 ```bash
 python3 scripts/extract_slides.py <某个.pptx> --out /tmp/t1
-python3 scripts/check_note.py pilot/图像处理与内容分析/L08b_双边滤波复杂度与四种实现
+python3 scripts/check_note.py pilot/图像处理与内容分析/T01_双边滤波复杂度与四种实现
 python3 scripts/manifest.py pilot/图像处理与内容分析 --check
 ```
 
