@@ -41,8 +41,8 @@ python3 scripts/extract_slides.py "课件/第八讲.pptx" --out <单元>/.extrac
 - 只补缺的层：来源定位、必要的推导。**不重写正文。**
 - 个人理解改写成 `💭` 批注，插到对应段落之后；不要另建"我的思考"文件。
 - 旧的错误不要批量复制：一次一个单元。
-- 旧的三件套（note/quiz/mine）按 `references/vault-layout.md` §六 迁移。
-- 并入后跑 `check_note.py`，缺什么补什么。
+- 旧的 Txx 结构按 `references/migration.md` 迁移；三件套（note/quiz/mine）属于旧 course-notes，不再使用。
+- 并入后跑 `kb_check.py`，缺什么补什么。
 
 ## 六、判断"够不够写"
 
