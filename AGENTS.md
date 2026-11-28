@@ -11,7 +11,7 @@ workflow_shared_agents: true
 
 ## 项目定位
 
-维护「课程知识笔记」技能：一套让 agent 把课件/讲座/教材整理成可自学、可溯源、可增量维护笔记的流程、契约、模板与脚本。目标形态对标 `coding-agent-workflow`：人提需求，agent 按流程产出稳定格式的东西。
+维护「个人知识库」技能：一套让 agent 在 Obsidian 库里按最小领域组织笔记、用数字前缀定序、通过对话把外部知识与用户理解融合的流程、契约、模板与脚本。目标形态对标 `coding-agent-workflow`：人提需求，agent 按流程产出稳定格式、可增量维护的知识库。仓库只含抽象框架、脚本与示例；真实笔记在用户自己的 vault，不入库。
 
 ## 工作流铁律（必须遵守）
 
@@ -44,8 +44,8 @@ workflow_shared_agents: true
 | `SKILL.md` | 技能入口：目标、流程、红线 | 谨慎，保持短 |
 | `references/` | 细则：契约、目录、输入适配、质检 | 主要演进区 |
 | `templates/` | 可直接拷贝的空骨架 | 与 references 同步 |
-| `scripts/` | 固定重复的活：抽取、校验、hash 漂移 | 改完必须跑通 |
-| `pilot/` | 真实样例，用于回归对照 | 只增不随意改 |
+| `scripts/` | 固定重复的活：迁移、校验、重排、抽取 | 改完必须跑通 |
+| `pilot/` | `pilot/示例领域`（新契约基线） | 示例可改 |
 
 ## 目录导航
 
@@ -67,18 +67,21 @@ workflow_shared_agents: true
 ## 改动规矩
 
 1. **先改 references，再改 SKILL.md。** SKILL.md 每次都要进上下文，只放"做什么、不许做什么"。
-2. **契约变了，三处同步**：`references/output-contract.md`、`templates/`、`scripts/check_note.py`。三者不一致 = 系统坏了。
-3. **改脚本必须用一个真实课件跑一遍**：`extract_slides.py` → `check_note.py` → `manifest.py --check`，三步都通才算改完。
-4. **`pilot/` 里的样例是回归基线**，改动契约后要确认它仍能通过 `check_note.py`。
-5. **不要把某一门课的特例写进 SKILL.md。** 特例属于 references 或 pilot。
+2. **契约变了，三处同步**：`references/output-contract.md`、`templates/`、`scripts/kb_check.py`。三者不一致 = 系统坏了。旧 `check_note.py` / `manifest.py` 已移到 `legacy/scripts/`，不再维护。
+3. **改脚本必须用真实域跑一遍**：`kb_import.py` 先在副本上 dry-run 再 `--apply`；`kb_check.py` 必须 PASS；`kb_renumber.py` 先 dry-run 再 `--apply`。
+4. **新契约的回归基线是 `pilot/示例领域/`**（`kb_check` 必须 PASS）。旧 Txx 样例已从 v0.2 移除。
+5. **不要把某个领域的特例写进 SKILL.md。** 特例属于 references 或具体域。
 
 ## 测试
 
 ```bash
+python3 scripts/kb_check.py pilot/示例领域 --vault pilot
+python3 scripts/kb_import.py <课程目录> <目标域>          # dry-run
+python3 scripts/kb_renumber.py <域>                      # dry-run
 python3 scripts/extract_slides.py <某个.pptx> --out /tmp/t1
-python3 scripts/check_note.py pilot/图像处理与内容分析/T01_双边滤波复杂度与四种实现
-python3 scripts/manifest.py pilot/图像处理与内容分析 --check
 ```
+
+旧 course-notes 的样例已从 v0.2 移除（需要时从 git 历史取）；脚本在 `legacy/scripts/`，不再维护。
 
 工作流自检（`<技能目录>` 指 `coding-agent-workflow` 技能所在目录）：
 
@@ -98,7 +101,7 @@ python3 <技能目录>/scripts/check-project.sh .
 ## 任务路由
 
 - 修 Bug：先读 `.agent/docs/architecture/` 下的架构与代码地图，以及相关任务的 `handoff.md`。
-- 加功能：先读 `.agent/docs/product/`（需求）和 `.agent/docs/architecture/`（架构）。
+- 加功能：先读 `.agent/docs/product/`（需求）和 `.agent/docs/architecture/`（架构）。知识库结构 / 迁移先读 `.agent/docs/product/knowledge-base.md`。
 - 重构 / 迁移：先读 `.agent/docs/decisions/`，确认既有约束再动手。
 
 具体文件名由本项目自行约定；某份文档还没建立，先补再动手。
