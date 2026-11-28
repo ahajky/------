@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""按 00_索引.md 的顺序重排最小领域的笔记序号，并重写所有 wikilink。
+"""按 00_索引.md 的顺序重排最小领域的笔记序号，并重写链接。
 
 默认 dry-run；加 --apply 执行。附件文件名不参与重排（附件不按序号命名）。
+重排只改「域根编号笔记 + 00_索引.md」；外部参考、_kb/历史、代码块和
+![[…]] 嵌入都不动，避免污染只读资料与备份。
 """
 
 import argparse
@@ -10,32 +12,99 @@ import sys
 from pathlib import Path
 
 NOTE_RE = re.compile(r"^(\d{2,3})_(.+)\.md$")
-WIKILINK_RE = re.compile(r"\[\[([^\]]+)\]\]")
+LINK_RE = re.compile(r"(!?)\[\[([^\]]+)\]\]")
+CODE_RE = re.compile(r"(?s)(?:`{3,}.*?`{3,}|~{3,}.*?~{3,}|(`+)([^\n]*?)\1)")
+ROW_RE = re.compile(r"^(\|\s*)(\d{1,3})(\s*\|\s*)(\[\[([^\]]+)\]\].*)$", re.M)
+ORDER_RE = re.compile(r"(>\s*\*\*阅读顺序\*\*[：:]\s*)(\d{1,3})\s*→\s*(\d{1,3})")
 
 
 def note_files(domain):
     out = {}
     for p in domain.glob("*.md"):
+        if not p.is_file():
+            continue
         m = NOTE_RE.match(p.name)
         if m and p.name != "00_索引.md":
             out[p] = int(m.group(1))
     return out
 
 
+def strip_code(text):
+    """把 fenced/inline code 换成等量换行，供只读扫描用。"""
+    return CODE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+def map_outside_code(text, fn):
+    """只对 fenced/inline code 之外的片段调用 fn。"""
+    out, pos = [], 0
+    for m in CODE_RE.finditer(text):
+        out.append(fn(text[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(fn(text[pos:]))
+    return "".join(out)
+
+
 def index_order(domain, paths):
     idx = domain / "00_索引.md"
     if not idx.exists():
         return None
-    text = idx.read_text(encoding="utf-8")
+    text = strip_code(idx.read_text(encoding="utf-8"))
     order = []
-    for m in WIKILINK_RE.finditer(text):
-        target = m.group(1).split("|", 1)[0].split("#", 1)[0].strip()
+    for m in LINK_RE.finditer(text):
+        if m.group(1):  # ![[…]] 是嵌入，不参与顺序
+            continue
+        target = m.group(2).split("|", 1)[0].split("#", 1)[0].strip()
         for p in paths:
-            if p.stem == target or target == p.name:
+            if p.stem == target or p.name == target:
                 if p not in order:
                     order.append(p)
                 break
     return order
+
+
+def rewrite_links(text, stem_map):
+    def one_segment(segment):
+        def repl(m):
+            if m.group(1):  # 嵌入不动
+                return m.group(0)
+            raw = m.group(2)
+            target, sep, rest = raw.partition("|")
+            target2, sep2, anchor = target.partition("#")
+            key = target2.strip()
+            if key in stem_map:
+                return f"[[{stem_map[key]}{sep2}{anchor}{sep}{rest}]]"
+            return m.group(0)
+
+        return LINK_RE.sub(repl, segment)
+
+    return map_outside_code(text, one_segment)
+
+
+def rewrite_index(text, stem_map, new_num_by_stem, count):
+    """改写索引链接；同步表格序号与「阅读顺序」。"""
+
+    def one_segment(segment):
+        segment = rewrite_links(segment, stem_map)
+
+        def row(m):
+            prefix, _old, sep, rest, raw_target = m.groups()
+            target = raw_target.split("|", 1)[0].split("#", 1)[0].strip()
+            if target.endswith(".md"):
+                target = target[:-3]
+            num = new_num_by_stem.get(target)
+            if num is None:
+                return m.group(0)
+            return f"{prefix}{num:02d}{sep}{rest}"
+
+        segment = ROW_RE.sub(row, segment)
+
+        def order(m):
+            return f"{m.group(1)}01 → {count:02d}"
+
+        return ORDER_RE.sub(order, segment)
+
+    return map_outside_code(text, one_segment)
 
 
 def main():
@@ -55,9 +124,10 @@ def main():
         print("WARN: 没有 00_索引.md，按当前序号重排")
         order = sorted(notes, key=lambda p: notes[p])
     else:
-        missing = [p.name for p in notes if p not in order]
+        missing = [p for p in notes if p not in order]
         if missing:
-            print(f"WARN: 索引未覆盖 {missing}，这些笔记排在末尾（按当前序号）")
+            names = "、".join(p.name for p in missing)
+            print(f"WARN: 索引未覆盖 {names}，这些笔记排在末尾（按当前序号）")
             order += sorted(missing, key=lambda p: notes[p])
 
     mapping = {}
@@ -84,24 +154,26 @@ def main():
     for p, t in tmp.items():
         t.rename(domain / f"{mapping[p]}.md")
 
-    # 重写所有 md 里的 wikilink
-    stem_map = {p.stem: Path(mapping[p]).stem for p in order}
+    # 只改域根笔记与索引：外部参考/、_kb/历史/、产出/ 一律不动
+    stem_map = {p.stem: mapping[p] for p in order}
+    new_num_by_stem = {mapping[p]: i for i, p in enumerate(order, 1)}
     changed = 0
-    for md in domain.rglob("*.md"):
-        text = md.read_text(encoding="utf-8")
-        def repl(m):
-            raw = m.group(1)
-            target, sep, rest = raw.partition("|")
-            target2, sep2, anchor = target.partition("#")
-            key = target2.strip()
-            if key in stem_map:
-                target2 = stem_map[key]
-                return f"[[{target2}{sep2}{anchor}{sep}{rest}]]"
-            return m.group(0)
-        new = WIKILINK_RE.sub(repl, text)
+    for p in order:
+        new_path = domain / f"{mapping[p]}.md"
+        text = new_path.read_text(encoding="utf-8")
+        new = rewrite_links(text, stem_map)
         if new != text:
-            md.write_text(new, encoding="utf-8")
+            new_path.write_text(new, encoding="utf-8")
             changed += 1
+
+    idx = domain / "00_索引.md"
+    if idx.exists():
+        text = idx.read_text(encoding="utf-8")
+        new = rewrite_index(text, stem_map, new_num_by_stem, len(order))
+        if new != text:
+            idx.write_text(new, encoding="utf-8")
+            changed += 1
+
     print(f"\n完成：{len(order)} 篇改名，{changed} 个文件重写链接")
     return 0
 

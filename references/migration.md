@@ -4,15 +4,16 @@
 
 适用：`课程笔记/T*/note.md` + `assets/`、`课件/`、`project/` 的旧结构。
 
-1. **退出 Obsidian**；把 `课程笔记/` 备份到 `_kb/历史/<日期>-<域>-迁移前/`，`.obsidian` 也备份。
+1. **退出 Obsidian**；备份 `.obsidian` 到 `_kb/历史/<日期>-vault-config/`。旧 `课程笔记/` 不要预先复制进 `--history-dir`——脚本会移动归档；重复放会撞名，虽然脚本会自动加后缀，但没必要。
 2. 整目录 `mv` 到 `Learning/` 根（同盘 rename，不复制）。
-3. `python3 scripts/kb_import.py <域> <域> --history-dir <备份目录>` 先 dry-run，确认映射无误后加 `--apply`。
-4. 检查 `00_索引.md`、front-matter、图片路径（`附件/…`）。
-5. 跑 `kb_check.py <域> --vault Learning`。
-6. 补 `00_索引.md` 的域定位、开放问题、"讲清楚了"的标准。
-7. 选一篇做第一轮 `💭 → 🧩` 对话。
+3. `python3 scripts/kb_import.py <域> <域>` 先 dry-run，确认映射无误后加 `--apply`。要自定义归档位置，用 `--history-dir <父目录>`；脚本在其下放 `课程笔记`，已存在时自动用 `课程笔记-2`、`课程笔记-3`。
+4. `--apply` 前脚本会预检：目标已有同名笔记、附件、`00_索引.md` 或 `_manifest.json` 就拒绝执行并列出冲突，不会覆盖。先清理目标或换目标目录。
+5. 检查 `00_索引.md`、front-matter、图片路径（`附件/…`）。
+6. 跑 `kb_check.py <域> --vault Learning`。
+7. 补 `00_索引.md` 的域定位、开放问题、"讲清楚了"的标准。
+8. 选一篇做第一轮 `💭 → 🧩` 对话。
 
-`kb_import.py` 会：笔记提到域根并改成 `01_…`；`assets/` 归并到 `附件/` 并改图片路径；
+`kb_import.py` 会：笔记移到域根并改成 `01_…`；`assets/` 归并到 `附件/` 并改图片路径；
 `课件/` 进 `外部参考/课件/`；`project/` 进 `产出/课程项目/`；旧 `课程笔记/` 归档；
 生成 `00_索引.md`；复制旧 manifest 到 `外部参考/`。
 

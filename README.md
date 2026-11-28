@@ -6,7 +6,7 @@
 
 ## 现状
 
-- **v0.2.0 — 可用**：最小领域四段结构、数字定序、`00_索引`、`💭/🔍/🧩` 契约、三支脚本、可直接跑通的 `pilot/示例领域/`。
+- **v0.2.1 — 可用**：最小领域四段结构、数字定序、`00_索引`、`💭/🔍/🧩` 契约、三支脚本、可直接跑通的 `pilot/示例领域/`。
 - **未做**：跨域分组、定期整理自动化、复习提醒、Bases/Dataview 视图、批量回填。
 
 ## 结构
@@ -36,6 +36,9 @@ python3 scripts/kb_renumber.py <域>
 
 # 4. 课件抽取（吸收模式的输入适配）
 python3 scripts/extract_slides.py <某个.pptx> --out /tmp/t1
+
+# 5. 脚本回归（P0 边界）
+python3 -m unittest discover -s tests -v
 ```
 
 ## 笔记长什么样

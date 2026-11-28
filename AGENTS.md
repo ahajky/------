@@ -45,6 +45,7 @@ workflow_shared_agents: true
 | `references/` | 细则：契约、目录、输入适配、质检 | 主要演进区 |
 | `templates/` | 可直接拷贝的空骨架 | 与 references 同步 |
 | `scripts/` | 固定重复的活：迁移、校验、重排、抽取 | 改完必须跑通 |
+| `tests/` | 脚本回归用例（`unittest`） | 与脚本同步 |
 | `pilot/` | `pilot/示例领域`（新契约基线） | 示例可改 |
 
 ## 目录导航
@@ -79,6 +80,7 @@ python3 scripts/kb_check.py pilot/示例领域 --vault pilot
 python3 scripts/kb_import.py <课程目录> <目标域>          # dry-run
 python3 scripts/kb_renumber.py <域>                      # dry-run
 python3 scripts/extract_slides.py <某个.pptx> --out /tmp/t1
+python3 -m unittest discover -s tests -v                  # P0 回归
 ```
 
 旧 course-notes 的样例已从 v0.2 移除（需要时从 git 历史取）；脚本在 `legacy/scripts/`，不再维护。
