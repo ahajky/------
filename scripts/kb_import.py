@@ -5,7 +5,7 @@
 输出：笔记提升到域根并按 01… 命名，assets 进 附件/，课件进 外部参考/课件/，
 project 进 产出/，旧 课程笔记/ 归档到 _kb/历史/。
 
-默认 dry-run；加 --apply 才动文件。
+默认 dry-run；加 --apply 才动文件。--apply 前会预检目标冲突，绝不覆盖已有笔记/附件。
 """
 
 import argparse
@@ -85,6 +85,35 @@ def build_asset_map(unit_dir, new_num, used):
     return amap
 
 
+def unique_path(path):
+    if not path.exists():
+        return path
+    i = 2
+    while True:
+        cand = path.with_name(f"{path.name}-{i}")
+        if not cand.exists():
+            return cand
+        i += 1
+
+
+def build_plan(units):
+    used = set()
+    plan = []
+    for i, (num, short, d, note) in enumerate(units, 1):
+        new_num = f"{i:02d}"
+        plan.append(
+            {
+                "num": new_num,
+                "short": short,
+                "dir": d,
+                "note": note,
+                "stem": f"{new_num}_{short}",
+                "amap": build_asset_map(d, new_num, used),
+            }
+        )
+    return plan
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", help="课程目录（含 课程笔记/、课件/）")
@@ -97,16 +126,95 @@ def main():
     src = Path(args.source).expanduser().resolve()
     dst = Path(args.dest).expanduser().resolve()
     note_root = src / "课程笔记"
+    if not src.is_dir():
+        print(f"FAIL: 源目录不存在：{src}")
+        return 1
+    if note_root.exists() and not note_root.is_dir():
+        print(f"FAIL: 课程笔记不是目录：{note_root}")
+        return 1
+    if (src / "课件").exists() and not (src / "课件").is_dir():
+        print(f"FAIL: 课件不是目录：{src / '课件'}")
+        return 1
+    if (src / "project").exists() and not (src / "project").is_dir():
+        print(f"FAIL: project 不是目录：{src / 'project'}")
+        return 1
+
     units = collect_units(note_root)
     if not units:
         print(f"FAIL: 没找到 {note_root}/T*/note.md")
         return 1
 
+    plan = build_plan(units)
+    hist = (
+        Path(args.history_dir).expanduser().resolve()
+        if args.history_dir
+        else dst.parent / "_kb/历史" / f"{args.today}-{src.name}-迁移前"
+    )
+    hist_target = unique_path(hist / "课程笔记")
+
+    project_target = None
+    if (src / "project").exists():
+        base = dst / "产出/课程项目"
+        project_target = base if not base.exists() else unique_path(dst / f"产出/课程项目-{args.today}")
+
+    courseware_moves, courseware_skipped = [], []
+    if (src / "课件").exists():
+        for item in sorted((src / "课件").iterdir()):
+            target = dst / "外部参考/课件" / item.name
+            if target.exists():
+                courseware_skipped.append(target)
+            else:
+                courseware_moves.append((item, target))
+
+    # 预检：任何已有目标都不覆盖
+    conflicts = []
+    if dst.exists() and not dst.is_dir():
+        conflicts.append(f"目标是文件而不是目录：{dst}")
+    for p in (dst / "附件", dst / "产出", dst / "外部参考"):
+        if p.exists() and not p.is_dir():
+            conflicts.append(f"目标路径是文件而不是目录：{p}")
+    if hist.exists() and not hist.is_dir():
+        conflicts.append(f"历史归档父路径是文件而不是目录：{hist}")
+    if dst == note_root or note_root in dst.parents:
+        conflicts.append(f"目标位于 课程笔记/ 内，会与归档冲突：{dst}")
+    if note_root == hist_target or note_root in hist_target.parents:
+        conflicts.append(f"历史归档位于 课程笔记/ 内：{hist_target}")
+    for item in plan:
+        target = dst / f"{item['stem']}.md"
+        if target.exists():
+            conflicts.append(f"笔记已存在：{target}")
+        for rel, new_name in item["amap"].items():
+            target = dst / "附件" / new_name
+            if target.exists():
+                conflicts.append(f"附件已存在：{target}")
+    for p in (dst / "00_索引.md", dst / "外部参考/_manifest.json"):
+        if p.exists():
+            conflicts.append(f"目标已存在：{p}")
+    if project_target and project_target.exists():
+        conflicts.append(f"产出目录已存在：{project_target}")
+    if hist_target.exists():
+        conflicts.append(f"历史归档已存在：{hist_target}")
+
     print(f"源   : {src}")
     print(f"目标 : {dst}")
     print(f"单元 : {len(units)}")
-    for i, (num, short, d, note) in enumerate(units, 1):
-        print(f"  T{num:02d}_{short}  ->  {i:02d}_{short}.md")
+    for item in plan:
+        print(f"  {item['dir'].name}  ->  {item['stem']}.md")
+        if item["amap"]:
+            print(f"      附件 {len(item['amap'])} 个 -> 附件/")
+    print(f"归档 : {hist_target}")
+    if project_target:
+        print(f"产出 : {project_target}")
+    for target in courseware_skipped:
+        print(f"课件 : 已存在，跳过 {target}")
+
+    if conflicts:
+        print("\nFAIL: 目标已存在，拒绝覆盖：")
+        for c in conflicts:
+            print(f"  - {c}")
+        print("未修改任何文件；请清理目标或换一个目标目录。")
+        return 1
+
     if not args.apply:
         print("\ndry-run；确认后加 --apply。")
         return 0
@@ -114,14 +222,11 @@ def main():
     for sub in ("外部参考/课件", "外部参考/论文", "外部参考/网页", "附件", "产出"):
         (dst / sub).mkdir(parents=True, exist_ok=True)
 
-    used = set()
     planned = []
-    for i, (num, short, d, note) in enumerate(units, 1):
-        new_num = f"{i:02d}"
-        stem = f"{new_num}_{short}"
-        text = note.read_text(encoding="utf-8")
+    for item in plan:
+        text = item["note"].read_text(encoding="utf-8")
         fm, body = parse_front(text)
-        amap = build_asset_map(d, new_num, used)
+        amap = item["amap"]
 
         def repl(m, amap=amap):
             rel = m.group(1)
@@ -131,7 +236,7 @@ def main():
         status = STATUS_MAP.get(fm.get("status", "").strip(), "草稿")
         lines = [
             "---",
-            f"aliases: [{yaml_str(short)}]",
+            f"aliases: [{yaml_str(item['short'])}]",
             f"status: {status}",
             "understanding: 未对话",
             f"updated: {args.today}",
@@ -139,40 +244,44 @@ def main():
         if fm.get("coverage"):
             lines.append(f"coverage: {yaml_str(fm['coverage'])}")
         lines.append("---")
-        (dst / f"{stem}.md").write_text("\n".join(lines) + "\n" + body, encoding="utf-8")
+        target = dst / f"{item['stem']}.md"
+        if target.exists():
+            print(f"FAIL: 目标在预检后出现，停止：{target}")
+            return 1
+        target.write_text("\n".join(lines) + "\n" + body, encoding="utf-8")
 
-        assets = d / "assets"
+        assets = item["dir"] / "assets"
         if assets.exists():
             for f in sorted(assets.rglob("*")):
                 if f.is_file():
                     rel = f.relative_to(assets).as_posix()
-                    shutil.move(str(f), str(dst / "附件" / amap[rel]))
+                    target = dst / "附件" / amap[rel]
+                    if target.exists():
+                        print(f"FAIL: 附件目标在预检后出现，停止：{target}")
+                        return 1
+                    shutil.move(str(f), str(target))
 
-        planned.append((new_num, short, stem, fm.get("topic") or one_liner(body)))
+        planned.append((item["num"], item["short"], item["stem"], fm.get("topic") or one_liner(body)))
 
     # 课件
-    if (src / "课件").exists():
-        for item in sorted((src / "课件").iterdir()):
-            target = dst / "外部参考/课件" / item.name
-            if not target.exists():
-                shutil.move(str(item), str(target))
+    for item, target in courseware_moves:
+        shutil.move(str(item), str(target))
 
     # project -> 产出/课程项目
-    if (src / "project").exists():
-        target = dst / "产出/课程项目"
-        if target.exists():
-            target = dst / f"产出/课程项目-{args.today}"
-        shutil.move(str(src / "project"), str(target))
+    if project_target:
+        shutil.move(str(src / "project"), str(project_target))
 
     # 旧 manifest 留一份到 外部参考/
     old_manifest = note_root / "_manifest.json"
     if old_manifest.exists():
         shutil.copy2(old_manifest, dst / "外部参考" / "_manifest.json")
 
-    # 归档旧 课程笔记/
-    hist = Path(args.history_dir).expanduser().resolve() if args.history_dir else dst.parent / "_kb/历史" / f"{args.today}-{src.name}-迁移前"
-    hist.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(note_root), str(hist / "课程笔记"))
+    # 归档旧 课程笔记/：hist_target 在预检时已保证不存在，直接 rename 成它
+    hist_target.parent.mkdir(parents=True, exist_ok=True)
+    if hist_target.exists():
+        print(f"FAIL: 历史归档目标在预检后出现，停止：{hist_target}")
+        return 1
+    shutil.move(str(note_root), str(hist_target))
 
     # 00_索引.md
     index = [
@@ -209,7 +318,7 @@ def main():
     (dst / "00_索引.md").write_text("\n".join(index), encoding="utf-8")
 
     print(f"\n完成：{dst}")
-    print(f"归档：{hist / '课程笔记'}")
+    print(f"归档：{hist_target}")
     return 0
 
 

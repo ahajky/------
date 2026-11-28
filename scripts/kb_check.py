@@ -13,12 +13,16 @@ import argparse
 import re
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 NOTE_RE = re.compile(r"^(\d{2,3})_(.+)\.md$")
 FRONT_RE = re.compile(r"^---\n(.*?)\n---\n", re.S)
-WIKILINK_RE = re.compile(r"!?\[\[([^\]]+)\]\]")
+WIKILINK_RE = re.compile(r"(!?)\[\[([^\]]+)\]\]")
 MDLINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.M)
+INDEX_ROW_RE = re.compile(r"^\|\s*(\d{1,3})\s*\|\s*\[\[([^\]]+)\]\]", re.M)
+INDEX_ORDER_RE = re.compile(r">\s*\*\*阅读顺序\*\*[：:]\s*(\d{1,3})\s*→\s*(\d{1,3})")
+CODE_RE = re.compile(r"(?s)(?:`{3,}.*?`{3,}|~{3,}.*?~{3,}|(`+)([^\n]*?)\1)")
 STATUS = {"草稿", "稳定", "待重写"}
 UNDERSTANDING = {"未对话", "已提问", "能复述", "能迁移"}
 
@@ -64,22 +68,25 @@ def parse_aliases(value):
 
 
 def strip_code(text):
-    return re.sub(r"```.*?```", "", text, flags=re.S)
+    """去掉 fenced/inline code；保留换行，避免行号/锚点错位。"""
+    return CODE_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
 
 
 def headings(text):
-    return {m.group(2).strip() for m in HEADING_RE.finditer(text)}
+    return {m.group(2).strip() for m in HEADING_RE.finditer(strip_code(text))}
 
 
 def build_vault_index(vault):
     index = {}
 
     def add(name, path):
-        index.setdefault(name, []).append(path)
+        bucket = index.setdefault(name, [])
+        if path not in bucket:
+            bucket.append(path)
 
     for p in vault.rglob("*.md"):
         parts = set(p.parts)
-        if ".obsidian" in parts or "node_modules" in parts:
+        if any(x in parts for x in (".obsidian", ".git", ".trash", "node_modules")):
             continue
         if "_kb" in parts and "历史" in parts:
             continue
@@ -90,6 +97,30 @@ def build_vault_index(vault):
             continue
         for a in parse_aliases(fm.get("aliases", "")):
             add(a, p)
+    return index
+
+
+def build_attachment_index(vault):
+    """非 .md 文件按文件名与 stem 建索引，供 ![[img.png]] 解析。"""
+    index = {}
+
+    def add(name, path):
+        bucket = index.setdefault(name, [])
+        if path not in bucket:
+            bucket.append(path)
+
+    for p in vault.rglob("*"):
+        if not p.is_file() or p.suffix.lower() == ".md":
+            continue
+        if p.name.startswith("."):
+            continue
+        parts = set(p.parts)
+        if any(x in parts for x in (".obsidian", ".git", ".trash", "node_modules")):
+            continue
+        if "_kb" in parts and "历史" in parts:
+            continue
+        add(p.name, p)
+        add(p.stem, p)
     return index
 
 
@@ -107,7 +138,37 @@ def resolve(target, vault_index, vault):
             if cand.exists():
                 return [cand], anchor
         return [], anchor
-    return list(vault_index.get(target, [])), anchor
+    if target.endswith(".md"):
+        target = target[:-3]
+    return list(dict.fromkeys(vault_index.get(target, []))), anchor
+
+
+def resolve_attachment(target, att_index, vault):
+    if "/" in target:
+        cand = vault / target
+        if cand.is_file():
+            return [cand]
+        return []
+    return list(dict.fromkeys(att_index.get(target, [])))
+
+
+def check_md_link(raw, note_path, vault):
+    """校验普通 Markdown 链接；返回 (目标路径或 None, 是否跳过)。"""
+    raw = raw.strip()
+    if raw.startswith("<") and ">" in raw:
+        end = raw.index(">")
+        raw = raw[1:end]
+    else:
+        raw = re.sub(r'\s+["\'][^"\']*["\']\s*$', "", raw)
+    if not raw or raw.startswith(("#", "data:")):
+        return None, True
+    if raw.startswith(("http://", "https://", "mailto:")):
+        return None, True
+    raw = unquote(raw)
+    raw = raw.split("#", 1)[0]
+    if not raw:
+        return None, True
+    return (note_path.parent / raw).resolve(), False
 
 
 def main():
@@ -153,6 +214,7 @@ def main():
         warn(f"序号不连续，缺：{gaps}")
 
     vault_index = build_vault_index(vault)
+    attachment_index = build_attachment_index(vault)
     domain_paths = {p for _, p in notes}
 
     # 重名：域内 stem / aliases
@@ -183,9 +245,39 @@ def main():
 
         clean = strip_code(body)
         for m in WIKILINK_RE.finditer(clean):
-            raw = m.group(1)
+            bang, raw = m.group(1), m.group(2)
             target = raw.split("|", 1)[0].strip()
-            paths, anchor = resolve(target, vault_index, vault)
+            anchor = ""
+            if "#" in target:
+                target, anchor = target.split("#", 1)
+                target = target.strip()
+                anchor = anchor.strip()
+
+            # 同篇锚点：[[#小节]]
+            if not target:
+                if anchor and anchor not in headings(text):
+                    warn(f"{p.name} 锚点可能不存在：[[#{anchor}]]")
+                continue
+
+            paths, _ = resolve(target, vault_index, vault)
+
+            if bang:
+                # 先按笔记解析（嵌入笔记），否则按附件解析
+                if paths:
+                    if len(paths) > 1 and not any(x in domain_paths for x in paths):
+                        warn(f"{p.name} 嵌入歧义：![[{raw}]]")
+                    if len(paths) == 1 and paths[0] in domain_paths:
+                        graph_out[p].add(paths[0])
+                    continue
+                atts = resolve_attachment(target, attachment_index, vault)
+                if not atts:
+                    fail(f"{p.name} 附件不存在：![[{raw}]]")
+                elif len(atts) > 1:
+                    warn(f"{p.name} 附件名歧义：![[{raw}]] -> {[str(x) for x in atts]}")
+                else:
+                    referenced_attachments.add(atts[0])
+                continue
+
             if not paths:
                 fail(f"{p.name} 死链：[[{raw}]]")
                 continue
@@ -199,14 +291,11 @@ def main():
                 graph_out[p].add(paths[0])
 
         for m in MDLINK_RE.finditer(clean):
-            raw = m.group(1).strip()
-            if raw.startswith(("http://", "https://", "mailto:", "#")):
+            target, skip = check_md_link(m.group(1), p, vault)
+            if skip:
                 continue
-            if raw.startswith("<") and raw.endswith(">"):
-                raw = raw[1:-1]
-            target = (p.parent / raw).resolve()
             if not target.exists():
-                fail(f"{p.name} 本地链接失效：{raw}")
+                fail(f"{p.name} 本地链接失效：{m.group(1).strip()}")
             elif "附件" in target.parts:
                 referenced_attachments.add(target)
 
@@ -216,7 +305,11 @@ def main():
         text = strip_code(idx.read_text(encoding="utf-8"))
         order = []
         for m in WIKILINK_RE.finditer(text):
-            target = m.group(1).split("|", 1)[0].strip()
+            if m.group(1):
+                continue
+            target = m.group(2).split("|", 1)[0].strip()
+            if not target or target.startswith("#"):
+                continue
             paths, _ = resolve(target, vault_index, vault)
             hit = next((x for x in paths if x in domain_paths), None)
             if hit:
@@ -229,6 +322,26 @@ def main():
             fail(f"索引含非本域笔记：{extra}")
         if not missing and not extra and order != [p for _, p in notes]:
             fail("索引顺序与文件名序号不一致")
+
+        # 表格序号必须与文件名序号一致；只校验本域笔记行
+        num_by_path = {p: n for n, p in notes}
+        for m in INDEX_ROW_RE.finditer(text):
+            row_num = int(m.group(1))
+            target = m.group(2).split("|", 1)[0].split("#", 1)[0].strip()
+            if target.endswith(".md"):
+                target = target[:-3]
+            paths, _ = resolve(target, vault_index, vault)
+            hit = next((x for x in paths if x in domain_paths), None)
+            if hit and num_by_path.get(hit) != row_num:
+                fail(f"索引表序号不一致：{hit.name} 标为 {row_num:02d}，文件是 {num_by_path[hit]:02d}")
+
+        # 「阅读顺序」末号应等于当前最大序号（允许删笔记留空号）
+        m = INDEX_ORDER_RE.search(text)
+        if m:
+            last = int(m.group(2))
+            expected_last = max(nums)
+            if last != expected_last:
+                warn(f"索引「阅读顺序」末号是 {last:02d}，当前最大序号是 {expected_last:02d}")
 
     # 孤立笔记（不计索引链接）
     graph_in = {p: set() for _, p in notes}
