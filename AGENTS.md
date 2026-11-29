@@ -11,7 +11,7 @@ workflow_shared_agents: true
 
 ## 项目定位
 
-维护「个人知识库」技能：一套让 agent 在 Obsidian 库里按最小领域组织笔记、用数字前缀定序、通过对话把外部知识与用户理解融合的流程、契约、模板与脚本。目标形态对标 `coding-agent-workflow`：人提需求，agent 按流程产出稳定格式、可增量维护的知识库。仓库只含抽象框架、脚本与示例；真实笔记在用户自己的 vault，不入库。
+维护「个人知识库」技能：一套让 agent 在 Obsidian 库里按最小领域组织笔记、用数字前缀给域根笔记定序、通过对话把外部知识与用户理解融合的流程、契约、模板与脚本。目标形态对标 `coding-agent-workflow`：人提需求，agent 按流程产出稳定格式、可增量维护的知识库。仓库只含抽象框架、脚本与示例；真实笔记在用户自己的 vault，不入库。
 
 ## 工作流铁律（必须遵守）
 
@@ -80,7 +80,7 @@ python3 scripts/kb_check.py pilot/示例领域 --vault pilot
 python3 scripts/kb_import.py <课程目录> <目标域>          # dry-run
 python3 scripts/kb_renumber.py <域>                      # dry-run
 python3 scripts/extract_slides.py <某个.pptx> --out /tmp/t1
-python3 -m unittest discover -s tests -v                  # P0 回归
+python3 -m unittest discover -s tests -v                  # 脚本回归
 ```
 
 旧 course-notes 的样例已从 v0.2 移除（需要时从 git 历史取）；脚本在 `legacy/scripts/`，不再维护。
