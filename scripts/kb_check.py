@@ -43,7 +43,33 @@ def info(msg):
     infos.append(msg)
 
 
+def strip_yaml_comment(value):
+    """去掉 YAML 值末尾的注释，但保留引号内的 # 与 URL 片段。"""
+    out, quote, escaped = [], None, False
+    for ch in value:
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if quote:
+            out.append(ch)
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+            continue
+        if ch == "#" and (not out or out[-1].isspace()):
+            break
+        out.append(ch)
+    return "".join(out).strip()
+
+
 def parse_front(text):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     if not text.startswith("---\n"):
         return {}, text
     end = text.find("\n---\n", 4)
@@ -51,9 +77,14 @@ def parse_front(text):
         return {}, text
     fm = {}
     for line in text[4:end].splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
         if ":" in line:
             k, v = line.split(":", 1)
-            fm[k.strip()] = v.strip()
+            v = strip_yaml_comment(v)
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            fm[k.strip()] = v
     return fm, text[end + 5:]
 
 
@@ -74,6 +105,14 @@ def strip_code(text):
 
 def headings(text):
     return {m.group(2).strip() for m in HEADING_RE.finditer(strip_code(text))}
+
+
+def find_vault(domain):
+    """从领域目录向上找 Obsidian vault 根；找不到再退回父目录。"""
+    for p in (domain, *domain.parents):
+        if (p / ".obsidian").is_dir() or (p / "_kb").is_dir():
+            return p
+    return domain.parent
 
 
 def build_vault_index(vault):
@@ -174,11 +213,11 @@ def check_md_link(raw, note_path, vault):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("domain")
-    ap.add_argument("--vault", default=None, help="库根，默认领域目录的父目录")
+    ap.add_argument("--vault", default=None, help="库根；默认向上查找 .obsidian/ 或 _kb/")
     args = ap.parse_args()
 
     domain = Path(args.domain).expanduser().resolve()
-    vault = Path(args.vault).expanduser().resolve() if args.vault else domain.parent
+    vault = Path(args.vault).expanduser().resolve() if args.vault else find_vault(domain)
     if not domain.is_dir():
         print(f"FAIL: 领域目录不存在：{domain}")
         return 1
@@ -311,6 +350,9 @@ def main():
             if not target or target.startswith("#"):
                 continue
             paths, _ = resolve(target, vault_index, vault)
+            if not paths:
+                fail(f"索引死链：[[{m.group(2)}]]")
+                continue
             hit = next((x for x in paths if x in domain_paths), None)
             if hit:
                 order.append(hit)
@@ -369,7 +411,7 @@ def main():
 
 def print_report(domain):
     print(f"== kb_check: {domain.name} ==")
-    note_count = len([x for x in domain.glob('[0-9][0-9]_*.md') if x.name != '00_索引.md'])
+    note_count = len([x for x in domain.glob("*.md") if x.name != "00_索引.md" and NOTE_RE.match(x.name)])
     print(f"笔记: {note_count}")
     for label, items in (("FAIL", fails), ("WARN", warns), ("INFO", infos)):
         print(f"{label}: {len(items)}")

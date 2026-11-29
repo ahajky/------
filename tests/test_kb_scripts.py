@@ -164,6 +164,120 @@ class CheckTests(unittest.TestCase):
             self.assertNotIn("死链", res.stdout)
             self.assertNotIn("未被引用的附件", res.stdout)
 
+    def test_frontmatter_comments_are_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = indexed_domain(Path(td))
+            write(
+                d / "00_索引.md",
+                """
+                # 域
+
+                | # | 笔记 | 一句话 | 状态 |
+                |---|---|---|---|
+                | 01 | [[01_A]] | A | 草稿 |
+                """,
+            )
+            write(
+                d / "01_A.md",
+                """
+                ---
+                aliases: [示例]        # 可选，短标题
+                status: 草稿              # 草稿 | 稳定 | 待重写
+                understanding: 未对话      # 未对话 | 已提问 | 能复述 | 能迁移
+                updated: 2026-11-29
+                ---
+                # A
+                """,
+            )
+
+            res = run(CHECK, d, "--vault", d.parent)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("status 非法", res.stdout)
+            self.assertNotIn("understanding 非法", res.stdout)
+
+    def test_index_dead_link_is_reported(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = indexed_domain(Path(td))
+            write(
+                d / "00_索引.md",
+                """
+                # 域
+
+                | # | 笔记 | 一句话 | 状态 |
+                |---|---|---|---|
+                | 01 | [[01_A]] | A | 草稿 |
+                | 99 | [[99_不存在]] | 笔误 | 草稿 |
+                """,
+            )
+            note(d / "01_A.md", "# A\n")
+
+            res = run(CHECK, d, "--vault", d.parent)
+            self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("索引死链", res.stdout)
+
+    def test_grouped_domain_finds_vault_root(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = indexed_domain(root, "分组/域")
+            (root / "vault" / ".obsidian").mkdir(parents=True)
+            note(root / "vault" / "顶层.md", "# 顶层\n")
+            write(
+                d / "00_索引.md",
+                """
+                # 域
+
+                | # | 笔记 | 一句话 | 状态 |
+                |---|---|---|---|
+                | 01 | [[01_A]] | A | 草稿 |
+                """,
+            )
+            note(d / "01_A.md", "# A\n\n见 [[顶层]]。\n")
+
+            res = run(CHECK, d)  # 故意不传 --vault
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("死链", res.stdout)
+
+    def test_three_digit_note_count(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = indexed_domain(Path(td))
+            write(
+                d / "00_索引.md",
+                """
+                # 域
+
+                | # | 笔记 | 一句话 | 状态 |
+                |---|---|---|---|
+                | 01 | [[01_A]] | A | 草稿 |
+                | 100 | [[100_Z]] | Z | 草稿 |
+                """,
+            )
+            note(d / "01_A.md", "# A\n")
+            note(d / "100_Z.md", "# Z\n")
+
+            res = run(CHECK, d, "--vault", d.parent)
+            self.assertIn("笔记: 2", res.stdout)
+
+    def test_output_folder_is_not_checked(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = indexed_domain(Path(td))
+            write(
+                d / "00_索引.md",
+                """
+                # 域
+
+                | # | 笔记 | 一句话 | 状态 |
+                |---|---|---|---|
+                | 01 | [[01_A]] | A | 草稿 |
+                """,
+            )
+            note(d / "01_A.md", "# A\n")
+            # 产出里的编号、缺 front-matter、死链都不应影响笔记检查
+            write(d / "产出/课程项目/00_报告.md", "# 报告\n\n[[不存在的链接]]\n")
+
+            res = run(CHECK, d, "--vault", d.parent)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertNotIn("死链", res.stdout)
+
     def test_index_table_numbers_must_match_files(self):
         with tempfile.TemporaryDirectory() as td:
             d = indexed_domain(Path(td))
@@ -240,6 +354,26 @@ class ImportTests(unittest.TestCase):
         write(src / "课程笔记/T01_Intro/assets/foo.png", "new")
         write(src / "课件/lec1.pptx", "ppt")
         return src
+
+    def test_import_reads_frontmatter_comments(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "课程"
+            write(
+                src / "课程笔记/T01_Intro/note.md",
+                """
+                ---
+                status: stable      # 已定稿
+                ---
+                # 一
+
+                > **一句话**：一。
+                """,
+            )
+            res = run(IMPORT, src, root / "Learning/域", "--today", "2026-11-29", "--apply")
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            text = (root / "Learning/域/01_Intro.md").read_text(encoding="utf-8")
+            self.assertIn("status: 稳定", text)
 
     def test_successful_import_creates_domain(self):
         with tempfile.TemporaryDirectory() as td:

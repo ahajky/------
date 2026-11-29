@@ -21,15 +21,45 @@ UNIT_RE = re.compile(r"^T(\d+)_(.+)$")
 STATUS_MAP = {"draft": "草稿", "draft-v2": "草稿", "todo": "草稿", "stable": "稳定"}
 
 
+def strip_yaml_comment(value):
+    out, quote, escaped = [], None, False
+    for ch in value:
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if quote:
+            out.append(ch)
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+            continue
+        if ch == "#" and (not out or out[-1].isspace()):
+            break
+        out.append(ch)
+    return "".join(out).strip()
+
+
 def parse_front(text):
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     m = FRONT_RE.match(text)
     if not m:
         return {}, text
     fm = {}
     for line in m.group(1).splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
         if ":" in line:
             k, v = line.split(":", 1)
-            fm[k.strip()] = v.strip()
+            v = strip_yaml_comment(v)
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            fm[k.strip()] = v
     return fm, text[m.end():]
 
 
