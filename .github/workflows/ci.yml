@@ -1,0 +1,30 @@
+name: Knowledge base
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m compileall -q scripts tests
+      - run: python -m unittest discover -s tests -v
+      - name: Check example domain
+        run: |
+          python scripts/kb_check.py pilot/示例领域 --vault pilot | tee "$RUNNER_TEMP/check.txt"
+          grep -Fx '结果: PASS' "$RUNNER_TEMP/check.txt"
+      - name: Check preview leaves the example intact
+        run: |
+          python scripts/kb_renumber.py pilot/示例领域 --vault pilot
+          git diff --exit-code -- pilot
