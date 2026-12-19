@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""比对原件和候选稿的 💭。默认只读。--apply 仅用于同名文件。"""
+"""保护原有 💭。默认只读。--add-after 从标准输入预览单条批注，确认后带 --expect 和 --apply 写入。"""
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
+
+from kb_check import EXCLUDED, domain_note_number, parse_front
 
 QUOTE = re.compile(r"^([ \t]*(?:>[ \t]*)+)(.*)")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -98,26 +102,97 @@ def compare(original, candidate, apply=False):
     before, after = original.read_bytes(), candidate.read_bytes()
     check_thoughts(before.decode(), after.decode(), original.name)
     if apply and before != after:
-        with tempfile.NamedTemporaryFile(dir=original.parent, delete=False) as f:
-            tmp = Path(f.name)
-            try:
-                f.write(after)
-                f.close()
-                shutil.copymode(original, tmp)
-                if original.is_symlink() or original.read_bytes() != before:
-                    raise ValueError("原件已变更，请重新核对")
-                os.replace(tmp, original)
-            finally:
-                tmp.unlink(missing_ok=True)
+        replace_checked(original, before, after)
+
+
+def replace_checked(original, before, after):
+    with tempfile.NamedTemporaryFile(dir=original.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(after)
+            f.close()
+            shutil.copymode(original, tmp)
+            if original.is_symlink() or original.read_bytes() != before:
+                raise ValueError("原件已变更，请重新核对")
+            os.replace(tmp, original)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def add_thought(path, line, raw, apply, expect):
+    """从原件构造一次插入，不接受同时改动其他内容的候选稿。"""
+    if (
+        path.is_symlink()
+        or not domain_note_number(path)
+        or not (path.parent / "00_索引.md").is_file()
+        or EXCLUDED.intersection(path.resolve().parts)
+    ):
+        raise ValueError("只能在已有索引的域根编号笔记中新增 💭")
+    before = path.read_bytes()
+    text = before.decode()
+    lines = text.splitlines(keepends=True)
+    _, body = parse_front(text)
+    header = len(lines) - len(body.splitlines())
+    if not header < line <= len(lines) or not lines[line - 1].strip():
+        raise ValueError("请选择正文段落的末行")
+    if line < len(lines) and lines[line].strip():
+        raise ValueError("不能插入段落或批注内部")
+    following = next((s.strip() for s in lines[line:] if s.strip()), "")
+    if re.match(r"^>\s*[💭🔍🧩]", following):
+        raise ValueError("不能隔开已有批注和被评论的段落，请选在整组批注之后")
+
+    content = raw.strip("\r\n").splitlines()
+    if not raw.strip() or any(s.lstrip().startswith((">", "💭", "🔍", "🧩")) for s in content):
+        raise ValueError("请只提供一条非空个人理解的纯文本，不含引用或批注标记")
+    newline = "\r\n" if lines[line - 1].endswith("\r\n") else "\n"
+    block = newline.join(["> 💭 " + content[0], *["> " + s if s else ">" for s in content[1:]]]) + newline
+    prefix = "".join(lines[:line])
+    if not prefix.endswith("\n"):
+        prefix += newline
+    prefix += newline
+    after = prefix + block + "".join(lines[line:])
+    old, new = thoughts(text), thoughts(after)
+    position = len(prefix.splitlines())
+    inserted = [b for b in new if b[3] == position]
+    if len(inserted) != 1 or inserted[0][0] != block:
+        raise ValueError("此位置无法形成独立 💭，请检查代码块或引用范围")
+    if [b[:3] for b in new if b[3] != position] != [b[:3] for b in old]:
+        raise ValueError("新增会影响原有 💭，请另选位置")
+    if any(b[0].rstrip() == block.rstrip() for b in old):
+        raise ValueError("本篇已记录相同 💭")
+
+    data = after.encode()
+    fingerprint = hashlib.sha256()
+    for part in (bytes(path.resolve()), before, data):
+        fingerprint.update(len(part).to_bytes(8, "big") + part)
+    key = fingerprint.hexdigest()[:16]
+    if (apply or expect is not None) and expect != key:
+        raise ValueError("缺少 --expect 或预览已变化，请重新预览并确认")
+    if apply:
+        replace_checked(path, before, data)
+        print("PASS: 已新增一条 💭")
+    else:
+        print(f"{path.resolve()} 第 {line} 行后，原文末行为 {lines[line - 1].rstrip()}")
+        print(block)
+        print(f"只读预览，确认后用相同输入追加 --expect {key} --apply")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("original", type=Path)
-    ap.add_argument("candidate", type=Path)
+    ap.add_argument("candidate", type=Path, nargs="?")
+    ap.add_argument("--add-after", type=int, metavar="LINE", help="在正文段末行后插入一条已确认的个人理解")
+    ap.add_argument("--expect", help="新增批注预览编号")
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
     try:
+        if args.add_after is not None:
+            if args.candidate is not None:
+                raise ValueError("新增批注不接受候选文件")
+            add_thought(args.original, args.add_after, sys.stdin.read(), args.apply, args.expect)
+            return 0
+        if args.candidate is None or args.expect is not None:
+            raise ValueError("常规比对需要提供候选稿，不能使用 --expect")
         compare(args.original, args.candidate, args.apply)
     except (ValueError, OSError) as exc:
         print("FAIL:", exc)

@@ -4,6 +4,7 @@ import contextlib
 import io
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -51,6 +52,64 @@ class VaultTests(unittest.TestCase):
         self.assertNotIn("Traceback", res.stderr)
         self.assertEqual(snapshot(self.root), before)
         return res.stdout
+
+    def record(self, path, line, text, *args, blocked=False):
+        before = snapshot(self.root)
+        res = subprocess.run(
+            [sys.executable, GUARD, path, "--add-after", str(line), *args],
+            input=text,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(res.returncode, int(blocked), res.stdout + res.stderr)
+        if blocked:
+            self.assertIn("FAIL", res.stdout)
+        if blocked or "--apply" not in args:
+            self.assertEqual(snapshot(self.root), before)
+        return res.stdout
+
+    def test_confirm_one_thought_and_protect_it_afterwards(self):
+        original = "# 例\n\n输入\n\n> 💭 之前的想法\n> 🔍 已核对\n\n验收\n\n结尾\n"
+        write(self.a, original)
+        raw = "我会先检查输入。\n\n它可能没有结论。"
+        preview = self.record(self.a, 8, raw)
+        block = "> 💭 我会先检查输入。\n>\n> 它可能没有结论。\n"
+        self.assertIn(block, preview)
+        self.assertIn("验收", preview)
+        key = re.search(r"--expect (\w+)", preview)[1]
+        self.record(self.a, 8, raw, "--apply", blocked=True)
+        self.record(self.a, 8, raw, "--expect", key, "--apply")
+        self.assertEqual(self.a.read_text(), original.replace("验收\n", "验收\n\n" + block))
+        self.record(self.a, 14, raw, blocked=True)
+        draft = self.root / self.a.name
+        write(draft, original)
+        self.blocked(GUARD, self.a, draft, "--apply")
+        write(draft, self.a.read_text().replace("可能", "肯定"))
+        self.blocked(GUARD, self.a, draft, "--apply")
+
+    def test_preview_binds_note_line_text_and_original(self):
+        write(self.a, "第一段\n\n第二段\n")
+        write(self.b, self.a.read_text())
+        key = re.search(r"--expect (\w+)", self.record(self.a, 1, "判断"))[1]
+        for path, line, text in ((self.b, 1, "判断"), (self.a, 3, "判断"), (self.a, 1, "新判断")):
+            self.record(path, line, text, "--expect", key, "--apply", blocked=True)
+        write(self.a, self.a.read_text() + "编辑器的新内容\n")
+        self.record(self.a, 1, "判断", "--expect", key, "--apply", blocked=True)
+
+    def test_block_unsafe_insertions(self):
+        self.record(self.a, 2, "属性里", blocked=True)
+        self.record(self.idx, 2, "索引里", blocked=True)
+        write(self.a, "正文\n\n> 💭 旧想法\n> 续行\n\n~~~\n代码\n\n~~~\n\n结尾\n")
+        for line in (0, 1, 3, 7, 12):
+            self.record(self.a, line, "经验", blocked=True)
+        for raw in (" ", "新想法\n> 💭 第二条", "新想法\n🔍 核对", "旧想法\n续行"):
+            self.record(self.a, 11, raw, blocked=True)
+
+    def test_existing_guard_still_rejects_unapproved_addition(self):
+        candidate = self.root / self.a.name
+        write(candidate, self.a.read_text() + "\n> 💭 未确认\n")
+        self.blocked(GUARD, self.a, candidate, "--apply")
+        self.blocked(GUARD, self.a, candidate, "--add-after", "1", "--apply")
 
     def test_guard_content_order_and_location(self):
         first = "> 💭 疑问\n>\n> 还有一行\n"

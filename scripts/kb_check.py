@@ -128,6 +128,14 @@ def find_vault(domain):
 EXCLUDED = {"外部参考", "附件", "产出", "_kb", "node_modules"}
 
 
+def domain_note_number(path):
+    """域根的编号笔记可承载个人批注，索引除外。"""
+    match = NOTE_RE.match(path.name)
+    if path.name != "00_索引.md" and match and path.is_file():
+        return int(match[1])
+    return None
+
+
 def managed_markdown(vault):
     for path in vault.rglob("*.md"):
         parts = path.relative_to(vault).parts
@@ -247,11 +255,11 @@ def main():
     for p in sorted(domain.glob("*.md")):
         if p.name == "00_索引.md":
             continue
-        m = NOTE_RE.match(p.name)
-        if not m:
+        number = domain_note_number(p)
+        if number is None:
             warn(f"域根有未编号的 md：{p.name}")
             continue
-        notes.append((int(m.group(1)), p))
+        notes.append((number, p))
     notes.sort(key=lambda x: x[0])
 
     if not notes:
