@@ -10,6 +10,7 @@ wikilink 死链/歧义/锚点、本地图片路径、重名、孤立笔记（只
 """
 
 import argparse
+import csv
 import re
 import sys
 from pathlib import Path
@@ -76,25 +77,34 @@ def parse_front(text):
     if end == -1:
         return {}, text
     fm = {}
+    in_aliases = False
     for line in text[4:end].splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        if in_aliases and line.lstrip().startswith("- "):
+            value = strip_yaml_comment(line.lstrip()[2:]).strip("\"'")
+            fm["aliases"].append(value)
+            continue
+        in_aliases = False
         if ":" in line:
             k, v = line.split(":", 1)
             v = strip_yaml_comment(v)
             if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
                 v = v[1:-1]
-            fm[k.strip()] = v
+            in_aliases = k.strip() == "aliases" and not v
+            fm[k.strip()] = [] if in_aliases else v
     return fm, text[end + 5:]
 
 
 def parse_aliases(value):
     if not value:
         return []
+    if isinstance(value, list):
+        return value
     v = value.strip()
     if v.startswith("[") and v.endswith("]"):
         v = v[1:-1]
-    parts = [p.strip().strip('"').strip("'") for p in v.split(",")]
+    parts = [p.strip().strip('"').strip("'") for p in next(csv.reader([v], skipinitialspace=True), [])]
     return [p for p in parts if p]
 
 
@@ -115,32 +125,34 @@ def find_vault(domain):
     return domain.parent
 
 
+EXCLUDED = {"外部参考", "附件", "产出", "_kb", "node_modules"}
+
+
+def managed_markdown(vault):
+    for path in vault.rglob("*.md"):
+        parts = path.relative_to(vault).parts
+        if any(x in EXCLUDED or x.startswith(".") for x in parts):
+            continue
+        if not path.is_symlink() and path.is_file():
+            yield path
+
+
 def build_vault_index(vault):
     index = {}
-
-    def add(name, path):
-        bucket = index.setdefault(name, [])
-        if path not in bucket:
-            bucket.append(path)
-
-    for p in vault.rglob("*.md"):
-        parts = set(p.parts)
-        if any(x in parts for x in (".obsidian", ".git", ".trash", "node_modules")):
-            continue
-        if "_kb" in parts and "历史" in parts:
-            continue
-        add(p.stem, p)
-        try:
-            fm, _ = parse_front(p.read_text(encoding="utf-8", errors="ignore"))
-        except OSError:
-            continue
-        for a in parse_aliases(fm.get("aliases", "")):
-            add(a, p)
+    for path in managed_markdown(vault):
+        fm, _ = parse_front(path.read_text(encoding="utf-8", errors="ignore"))
+        for name in {path.stem, *parse_aliases(fm.get("aliases"))}:
+            index.setdefault(name, []).append(path)
     return index
 
 
+def link_target(raw):
+    # Obsidian 表格中显示名分隔符可能转义。
+    return raw.split("|", 1)[0].rstrip("\\").strip()
+
+
 def build_attachment_index(vault):
-    """非 .md 文件按文件名与 stem 建索引，供 ![[img.png]] 解析。"""
+    """附件及外部参考按文件名与 stem 建索引，供 ![[img.png]] 解析。"""
     index = {}
 
     def add(name, path):
@@ -149,7 +161,7 @@ def build_attachment_index(vault):
             bucket.append(path)
 
     for p in vault.rglob("*"):
-        if not p.is_file() or p.suffix.lower() == ".md":
+        if not p.is_file() or (p.suffix.lower() == ".md" and "外部参考" not in p.relative_to(vault).parts):
             continue
         if p.name.startswith("."):
             continue
@@ -174,8 +186,8 @@ def resolve(target, vault_index, vault):
         return [], anchor
     if "/" in target:
         for cand in (vault / (target + ".md"), vault / target):
-            if cand.exists():
-                return [cand], anchor
+            if cand.suffix == ".md" and cand.is_file() and cand.resolve().is_relative_to(vault):
+                return [cand.resolve()], anchor
         return [], anchor
     if target.endswith(".md"):
         target = target[:-3]
@@ -185,7 +197,7 @@ def resolve(target, vault_index, vault):
 def resolve_attachment(target, att_index, vault):
     if "/" in target:
         cand = vault / target
-        if cand.is_file():
+        if cand.is_file() and cand.resolve().is_relative_to(vault):
             return [cand]
         return []
     return list(dict.fromkeys(att_index.get(target, [])))
@@ -218,6 +230,9 @@ def main():
 
     domain = Path(args.domain).expanduser().resolve()
     vault = Path(args.vault).expanduser().resolve() if args.vault else find_vault(domain)
+    if not domain.is_relative_to(vault):
+        print("FAIL: 领域必须位于库内")
+        return 1
     if not domain.is_dir():
         print(f"FAIL: 领域目录不存在：{domain}")
         return 1
@@ -256,7 +271,7 @@ def main():
     attachment_index = build_attachment_index(vault)
     domain_paths = {p for _, p in notes}
 
-    # 重名：域内 stem / aliases
+    # 检查本域涉及的全库名称冲突
     seen = {}
     for _, p in notes:
         text = p.read_text(encoding="utf-8", errors="ignore")
@@ -265,6 +280,9 @@ def main():
         for name in names:
             if name in seen and seen[name] != p:
                 fail(f"重名：{name} 同时出现在 {seen[name].name} 与 {p.name}")
+            elif len(vault_index.get(name, [])) > 1:
+                others = [str(x.relative_to(vault)) for x in vault_index[name] if x != p]
+                fail(f"全库重名：{name} 与 {others} 冲突")
             seen[name] = p
 
     # front-matter / 链接 / 图片
@@ -285,7 +303,7 @@ def main():
         clean = strip_code(body)
         for m in WIKILINK_RE.finditer(clean):
             bang, raw = m.group(1), m.group(2)
-            target = raw.split("|", 1)[0].strip()
+            target = link_target(raw)
             anchor = ""
             if "#" in target:
                 target, anchor = target.split("#", 1)
@@ -300,29 +318,21 @@ def main():
 
             paths, _ = resolve(target, vault_index, vault)
 
-            if bang:
-                # 先按笔记解析（嵌入笔记），否则按附件解析
-                if paths:
-                    if len(paths) > 1 and not any(x in domain_paths for x in paths):
-                        warn(f"{p.name} 嵌入歧义：![[{raw}]]")
-                    if len(paths) == 1 and paths[0] in domain_paths:
-                        graph_out[p].add(paths[0])
-                    continue
+            if not paths:
                 atts = resolve_attachment(target, attachment_index, vault)
+                if not bang:
+                    atts = [a for a in atts if a.name == Path(target).name or "外部参考" in a.parts]
                 if not atts:
-                    fail(f"{p.name} 附件不存在：![[{raw}]]")
+                    reason = "附件不存在" if bang else "死链"
+                    fail(f"{p.name} {reason}：{bang}[[{raw}]]")
                 elif len(atts) > 1:
-                    warn(f"{p.name} 附件名歧义：![[{raw}]] -> {[str(x) for x in atts]}")
+                    warn(f"{p.name} 附件名歧义：{bang}[[{raw}]]")
                 else:
                     referenced_attachments.add(atts[0])
                 continue
-
-            if not paths:
-                fail(f"{p.name} 死链：[[{raw}]]")
-                continue
-            if len(paths) > 1 and not any(x in domain_paths for x in paths):
-                warn(f"{p.name} 链接歧义：[[{raw}]] -> {[str(x.relative_to(vault)) for x in paths]}")
-            if anchor:
+            if len(paths) > 1:
+                fail(f"{p.name} 链接歧义：[[{raw}]] -> {[str(x.relative_to(vault)) for x in paths]}")
+            if anchor and paths[0].suffix == ".md":
                 target_path = next((x for x in paths if x in domain_paths), paths[0])
                 if anchor not in headings(target_path.read_text(encoding="utf-8", errors="ignore")):
                     warn(f"{p.name} 锚点可能不存在：[[{raw}]]")
@@ -343,39 +353,40 @@ def main():
     if idx.exists():
         text = strip_code(idx.read_text(encoding="utf-8"))
         order = []
+        rows = list(INDEX_ROW_RE.finditer(text))
         for m in WIKILINK_RE.finditer(text):
             if m.group(1):
                 continue
-            target = m.group(2).split("|", 1)[0].strip()
+            target = link_target(m.group(2))
             if not target or target.startswith("#"):
                 continue
             paths, _ = resolve(target, vault_index, vault)
+            if len(paths) > 1:
+                fail(f"索引链接歧义：[[{m.group(2)}]]")
+                continue
+            if not paths and resolve_attachment(target, attachment_index, vault):
+                continue
             if not paths:
                 fail(f"索引死链：[[{m.group(2)}]]")
                 continue
             hit = next((x for x in paths if x in domain_paths), None)
-            if hit:
+            if hit and not rows:
                 order.append(hit)
+        num_by_path = {p: n for n, p in notes}
+        for row in rows:
+            paths, _ = resolve(link_target(row[2]), vault_index, vault)
+            if len(paths) != 1 or paths[0] not in domain_paths:
+                fail(f"索引行未唯一指向本域笔记：{row[2]}")
+            else:
+                hit = paths[0]
+                order.append(hit)
+                if num_by_path[hit] != int(row[1]):
+                    fail(f"索引表序号不一致：{hit.name} 标为 {row[1]}，文件是 {num_by_path[hit]:02d}")
         missing = [p.name for _, p in notes if p not in order]
-        extra = [p.name for p in order if p not in domain_paths]
         if missing:
             fail(f"索引未覆盖：{missing}")
-        if extra:
-            fail(f"索引含非本域笔记：{extra}")
-        if not missing and not extra and order != [p for _, p in notes]:
+        elif order != [p for _, p in notes]:
             fail("索引顺序与文件名序号不一致")
-
-        # 表格序号必须与文件名序号一致；只校验本域笔记行
-        num_by_path = {p: n for n, p in notes}
-        for m in INDEX_ROW_RE.finditer(text):
-            row_num = int(m.group(1))
-            target = m.group(2).split("|", 1)[0].split("#", 1)[0].strip()
-            if target.endswith(".md"):
-                target = target[:-3]
-            paths, _ = resolve(target, vault_index, vault)
-            hit = next((x for x in paths if x in domain_paths), None)
-            if hit and num_by_path.get(hit) != row_num:
-                fail(f"索引表序号不一致：{hit.name} 标为 {row_num:02d}，文件是 {num_by_path[hit]:02d}")
 
         # 「阅读顺序」末号应等于当前最大序号（允许删笔记留空号）
         m = INDEX_ORDER_RE.search(text)

@@ -103,9 +103,9 @@ class RenumberTests(unittest.TestCase):
 
             # 新序号：C=01, A=02, B=03
             a = (d / "02_A.md").read_text(encoding="utf-8")
-            self.assertIn("![[01_A]]", a)  # 嵌入不动
-            self.assertIn("[[01_A]]", a)  # 代码块/行内代码里的旧链接不动
-            self.assertIn("[A](01_A.md)", a)  # Markdown 链接本轮不改
+            self.assertIn("![[02_A]]", a)  # 确认指向笔记的嵌入跟随改名
+            self.assertEqual(a.count("[[01_A]]"), 2)  # 代码块/行内代码里的旧链接不动
+            self.assertIn("[A](02_A.md)", a)
             self.assertIn("[[03_B]]", a)  # 正常笔记链接被改写
 
             idx = (d / "00_索引.md").read_text(encoding="utf-8")
