@@ -77,6 +77,8 @@ workflow_shared_agents: true
 
 ```bash
 python3 scripts/kb_check.py pilot/示例领域 --vault pilot
+python3 scripts/kb_search.py pilot 变换
+python3 scripts/kb_guard.py <原件> <同名候选稿>           # 只读比对
 python3 scripts/kb_import.py <课程目录> <目标域>          # dry-run
 python3 scripts/kb_renumber.py <域>                      # dry-run
 python3 scripts/extract_slides.py <某个.pptx> --out /tmp/t1
@@ -88,7 +90,7 @@ python3 -m unittest discover -s tests -v                  # 脚本回归
 工作流自检（`<技能目录>` 指 `coding-agent-workflow` 技能所在目录）：
 
 ```bash
-python3 <技能目录>/scripts/check-project.sh .
+bash <技能目录>/scripts/check-project.sh .
 ```
 
 ## Git 约定
